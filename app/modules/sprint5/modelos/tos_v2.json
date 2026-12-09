@@ -1,0 +1,96 @@
+{
+ "dataset": "COUGHVID (Orlandic et al., 2021), etiquetas de expertos",
+ "entrenado": "2026-12-09",
+ "caracteristicas": "vector_tos_v2 (72)",
+ "aumentos_por_grabacion": 3,
+ "tipo": {
+  "modelo": "Regresión logística",
+  "cv_exactitud_balanceada": {
+   "Regresión logística": 0.611,
+   "Red neuronal (MLP)": 0.554,
+   "Gradient Boosting": 0.546
+  },
+  "clases": [
+   "PRODUCTIVA",
+   "SECA"
+  ],
+  "prueba": {
+   "limpio": {
+    "exactitud_balanceada": 0.614,
+    "matriz": [
+     [
+      49,
+      26
+     ],
+     [
+      88,
+      119
+     ]
+    ]
+   },
+   "celular": {
+    "exactitud_balanceada": 0.607,
+    "matriz": [
+     [
+      49,
+      26
+     ],
+     [
+      91,
+      116
+     ]
+    ]
+   }
+  },
+  "umbral": 0.56,
+  "cobertura": 0.809,
+  "exactitud_con_umbral": 0.636,
+  "n_grabaciones": 1410,
+  "n_prueba": 282
+ },
+ "salud": {
+  "modelo": "Regresión logística",
+  "cv_exactitud_balanceada": {
+   "Regresión logística": 0.604,
+   "Red neuronal (MLP)": 0.585,
+   "Gradient Boosting": 0.594
+  },
+  "clases": [
+   "CON_SIGNOS",
+   "SANA"
+  ],
+  "prueba": {
+   "limpio": {
+    "exactitud_balanceada": 0.651,
+    "matriz": [
+     [
+      181,
+      106
+     ],
+     [
+      23,
+      47
+     ]
+    ]
+   },
+   "celular": {
+    "exactitud_balanceada": 0.699,
+    "matriz": [
+     [
+      192,
+      95
+     ],
+     [
+      19,
+      51
+     ]
+    ]
+   }
+  },
+  "umbral": 0.56,
+  "cobertura": 0.811,
+  "exactitud_con_umbral": 0.688,
+  "n_grabaciones": 1784,
+  "n_prueba": 357
+ }
+}
