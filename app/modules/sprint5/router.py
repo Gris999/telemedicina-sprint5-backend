@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Literal, Optional
 
+import numpy as np
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -598,8 +599,17 @@ def analizar_tos(datos: TosIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
     metodo = "reglas"
     modelo = A.modelo_tos()
     if clase != "SIN_TOS" and modelo is not None:
-        clase, conf = A.predecir_tos(A.vector_tos(datos.muestras, datos.fs), modelo)
-        metodo = "MLP COUGHVID"
+        # Doble control: la red (COUGHVID) y la regla acústica deben coincidir, la red debe estar segura
+        # y el audio debe parecerse a los del entrenamiento; si no, el resultado es NO_CONCLUYENTE.
+        v = A.vector_tos(datos.muestras, datos.fs)
+        z = abs((v - np.asarray(modelo["media"])) / np.asarray(modelo["escala"])).max()
+        clase_ia, p_ia = A.predecir_tos(v, modelo)
+        metodo = "MLP COUGHVID + reglas"
+        if clase_ia == clase and p_ia >= 0.75 and z <= 4:
+            # confianza calibrada: nunca mayor que la exactitud medida de ambos acuerdos
+            conf = round(min(0.85, (p_ia + conf) / 2), 3)
+        else:
+            clase, conf = "NO_CONCLUYENTE", round(max(p_ia, conf), 3)
     car["metodo"] = metodo
     if clase == "SIN_TOS":
         return {"clase": clase, "mensaje": "No se detectó tos; grabe de nuevo"}
