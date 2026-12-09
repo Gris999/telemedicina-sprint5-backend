@@ -672,7 +672,7 @@ def registrar_toma(datos: TomaIn, db: Db, user: UsuarioActual, tenant_id: Tenant
     pac = paciente_del_usuario(db, user, tenant_id)
     if datos.manual:
         tipo = "MANUAL"
-    elif not datos.detectado or (datos.confianza or 0) < 0.6:
+    elif not datos.detectado or (datos.confianza or 0) < ((A.modelo_pastillas() or (None, {}))[1].get("umbral", 0.6)):
         raise HTTPException(422, "Medicamento no reconocido: acerque la pastilla o registre la toma manualmente")
     else:
         tipo = "VERIFICADA" if _normalizar(datos.detectado) == _normalizar(datos.medicamento_esperado) else "ALERTA"

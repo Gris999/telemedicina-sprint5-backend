@@ -381,8 +381,9 @@ def reconocer_pastilla(foto_b64: str):
     lado = min(img.size)
     img = img.crop(((img.width - lado) // 2, (img.height - lado) // 2,
                     (img.width + lado) // 2, (img.height + lado) // 2)).resize((t, t))
-    x = (np.asarray(img, np.float32) / 255).transpose(2, 0, 1)[None]
-    p = ses.run(None, {ses.get_inputs()[0].name: x})[0][0]
+    x = np.asarray(img, np.float32) / 255
+    giros = [np.rot90(x, k) for k in range(4)] if cfg.get("tta") else [x]  # promedio de 4 giros: robusto a la orientación
+    p = np.mean([ses.run(None, {ses.get_inputs()[0].name: g.transpose(2, 0, 1)[None].copy()})[0][0] for g in giros], axis=0)
     i = int(np.argmax(p))
     return cfg["clases"][i], round(float(p[i]), 3)
 

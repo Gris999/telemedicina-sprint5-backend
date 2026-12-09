@@ -1,1 +1,89 @@
-{"modelo": "YOLOv8n-cls ajustado", "entrenado": "2026-12-09", "clases": ["amoxicilina", "enalapril", "ibuprofeno", "losartan", "metformina", "omeprazol", "paracetamol"], "tam": 224, "fotos_por_clase": {"amoxicilina": 160, "enalapril": 158, "ibuprofeno": 92, "losartan": 91, "metformina": 160, "omeprazol": 154, "paracetamol": 38}, "exactitud_top1_validacion": 0.946}
+{
+ "modelo": "YOLOv8n-cls ajustado v2 (aumento de celular + TTA 4 rotaciones)",
+ "entrenado": "2026-12-09",
+ "clases": [
+  "amoxicilina",
+  "enalapril",
+  "ibuprofeno",
+  "losartan",
+  "metformina",
+  "omeprazol",
+  "paracetamol"
+ ],
+ "tam": 224,
+ "tta": true,
+ "umbral": 0.9,
+ "fotos_por_clase": {
+  "amoxicilina": 160,
+  "enalapril": 158,
+  "ibuprofeno": 92,
+  "losartan": 91,
+  "metformina": 160,
+  "omeprazol": 154,
+  "paracetamol": 38
+ },
+ "prueba_por_escenario": {
+  "original": {
+   "correctas": 0.824,
+   "pide_otra_foto": 0.168,
+   "falsa_alerta": 0.008
+  },
+  "borrosa": {
+   "correctas": 0.712,
+   "pide_otra_foto": 0.264,
+   "falsa_alerta": 0.024
+  },
+  "girada": {
+   "correctas": 0.765,
+   "pide_otra_foto": 0.208,
+   "falsa_alerta": 0.027
+  },
+  "oscura": {
+   "correctas": 0.784,
+   "pide_otra_foto": 0.2,
+   "falsa_alerta": 0.016
+  },
+  "luz_amarilla": {
+   "correctas": 0.72,
+   "pide_otra_foto": 0.28,
+   "falsa_alerta": 0.0
+  },
+  "de_lejos": {
+   "correctas": 0.707,
+   "pide_otra_foto": 0.28,
+   "falsa_alerta": 0.013
+  }
+ },
+ "prueba_modelo_anterior": {
+  "original": {
+   "correctas": 0.944,
+   "pide_otra_foto": 0.008,
+   "falsa_alerta": 0.048
+  },
+  "borrosa": {
+   "correctas": 0.664,
+   "pide_otra_foto": 0.224,
+   "falsa_alerta": 0.112
+  },
+  "girada": {
+   "correctas": 0.403,
+   "pide_otra_foto": 0.195,
+   "falsa_alerta": 0.403
+  },
+  "oscura": {
+   "correctas": 0.856,
+   "pide_otra_foto": 0.072,
+   "falsa_alerta": 0.072
+  },
+  "luz_amarilla": {
+   "correctas": 0.872,
+   "pide_otra_foto": 0.056,
+   "falsa_alerta": 0.072
+  },
+  "de_lejos": {
+   "correctas": 0.472,
+   "pide_otra_foto": 0.267,
+   "falsa_alerta": 0.261
+  }
+ }
+}
