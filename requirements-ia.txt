@@ -1,0 +1,3 @@
+# IA del Sprint 5 que no cabe en el plan gratuito de Render (requiere ~1 GB de RAM)
+deepface>=0.0.93  # CU39
+tf-keras>=2.16

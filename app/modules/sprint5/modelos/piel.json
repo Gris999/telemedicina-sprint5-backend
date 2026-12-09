@@ -1,0 +1,1 @@
+{"modelo": "MobileNetV3-Small (ImageNet) ajustado", "dataset": "ISIC Archive, miniaturas dermatosc\u00f3picas", "entrenado": "2026-12-09", "clases": ["benigna", "maligna"], "tam": 224, "media": [0.485, 0.456, 0.406], "desv": [0.229, 0.224, 0.225], "imagenes_entrenamiento": 1600, "imagenes_prueba": 400, "exactitud_prueba": 0.887, "auc_prueba": 0.949}

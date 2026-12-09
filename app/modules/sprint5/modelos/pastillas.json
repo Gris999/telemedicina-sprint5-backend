@@ -1,0 +1,1 @@
+{"modelo": "YOLOv8n-cls ajustado", "entrenado": "2026-12-09", "clases": ["amoxicilina", "enalapril", "ibuprofeno", "losartan", "metformina", "omeprazol", "paracetamol"], "tam": 224, "fotos_por_clase": {"amoxicilina": 160, "enalapril": 158, "ibuprofeno": 92, "losartan": 91, "metformina": 160, "omeprazol": 154, "paracetamol": 38}, "exactitud_top1_validacion": 0.946}
