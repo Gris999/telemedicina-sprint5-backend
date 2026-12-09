@@ -209,6 +209,16 @@ def admitir(id: int, db: Db, user: UsuarioActual, tenant_id: Tenant):
     return {"id": e.id, "estado": e.estado, "sala": f"teleconsulta-{e.id_cita}"}
 
 
+@router.get("/sala-espera/{id}/estado")
+def estado_sala(id: int, db: Db, user: UsuarioActual, tenant_id: Tenant):
+    """El paciente consulta si el médico ya le admitió."""
+    exigir_rol(user, PACIENTE)
+    e = db.query(EntradaSalaEspera).filter_by(id=id, id_clinica=tenant_id).first()
+    if e is None:
+        raise HTTPException(404, "Entrada no encontrada")
+    return {"id": e.id, "estado": e.estado, "sala": f"teleconsulta-{e.id_cita}", "id_cita": e.id_cita}
+
+
 @router.post("/sala-espera/{id}/salir")
 def salir_sala(id: int, db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, PACIENTE)
@@ -624,7 +634,7 @@ def registrar_toma(datos: TomaIn, db: Db, user: UsuarioActual, tenant_id: Tenant
     db.add(t)
     id_dosis = _marcar_dosis(db, tenant_id, datos) if tipo in ("VERIFICADA", "MANUAL") else None
     db.commit()
-    return {"id": t.id, "tipo": tipo, "id_dosis": id_dosis,
+    return {"id": t.id, "tipo": tipo, "id_dosis": id_dosis, "detectado": datos.detectado, "confianza": datos.confianza,
             "mensaje": "El medicamento no coincide con su tratamiento" if tipo == "ALERTA" else "Toma registrada"}
 
 
