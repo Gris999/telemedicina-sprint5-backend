@@ -577,6 +577,14 @@ def analizar_tos(datos: TosIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
             "aviso": "Resultado orientativo: no reemplaza la evaluación médica"}
 
 
+@router.get("/analisis-tos/mios")
+def mis_analisis_tos(db: Db, user: UsuarioActual, tenant_id: Tenant):
+    pac = paciente_del_usuario(db, user, tenant_id)
+    filas = db.query(AnalisisTos).filter_by(id_paciente=pac.id_paciente, id_clinica=tenant_id)
+    return [_fila(a, "id", "clase", "confianza", "episodios", "creado_en")
+            for a in sorted(filas, key=lambda a: a.creado_en, reverse=True)]
+
+
 @router.get("/analisis-tos/{id_paciente}")
 def historial_tos(id_paciente: int, db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, MEDICO)

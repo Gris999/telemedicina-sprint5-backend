@@ -81,14 +81,24 @@ def caracteristicas_audio(muestras: Sequence[float], fs: int) -> Dict[str, float
     espectro = np.abs(np.fft.rfft(tramas * np.hanning(trama), axis=1))
     f = np.fft.rfftfreq(trama, 1 / fs)
     centroide = (espectro * f).sum(axis=1) / (espectro.sum(axis=1) + 1e-9)
-    # episodios de tos: tramos con energía > 4x la mediana, separados al menos 150 ms
-    umbral = 4 * np.median(energia) + 1e-6
-    activo = energia > umbral
-    episodios, ultimo = 0, -100
-    for i, a in enumerate(activo):
-        if a and (i == 0 or not activo[i - 1]) and i - ultimo > 15:
-            episodios += 1
-            ultimo = i
+    # episodios de tos: energía suavizada (50 ms) que supera el umbral; las partes de una misma tos
+    # (explosión + cola o eco) a menos de 350 ms se unen, y se descartan ruidos de menos de 60 ms
+    suave = np.convolve(energia, np.ones(5) / 5, mode="same")
+    umbral = max(4 * np.median(suave), 0.08 * suave.max()) + 1e-6
+    activo = suave > umbral
+    tramos, ini = [], None
+    for i, a in enumerate(np.append(activo, False)):
+        if a and ini is None:
+            ini = i
+        elif not a and ini is not None:
+            tramos.append([ini, i]); ini = None
+    unidos = []
+    for t in tramos:
+        if unidos and t[0] - unidos[-1][1] < 35:
+            unidos[-1][1] = t[1]
+        else:
+            unidos.append(t)
+    episodios = sum(1 for t in unidos if t[1] - t[0] >= 6)
     sel = activo if activo.any() else np.ones_like(activo)
     return {"episodios": int(episodios), "centroide_hz": float(centroide[sel].mean()),
             "zcr": float(zcr[sel].mean()), "energia_activa": float(energia[sel].mean())}
