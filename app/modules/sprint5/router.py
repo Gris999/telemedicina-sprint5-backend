@@ -391,11 +391,32 @@ def verificar_identidad_fotos(datos: IdentidadFotosIn, db: Db, user: UsuarioActu
     return {"estado": v.estado, "similitud": v.similitud, "intentos": v.intentos, "metodo": metodo}
 
 
+def _nombres_pacientes(db, ids) -> Dict[int, str]:
+    ids = {i for i in ids if i}
+    if not ids:
+        return {}
+    return {p.id_paciente: f"{p.nombres} {p.apellidos}" for p in db.query(Paciente).filter(Paciente.id_paciente.in_(ids))}
+
+
+@router.get("/sprint5/pacientes")
+def buscar_pacientes(db: Db, user: UsuarioActual, tenant_id: Tenant, q: str = ""):
+    """Buscador de pacientes por nombre o CI para elegirlos en las pantallas del personal."""
+    exigir_rol(user, MEDICO, ADMIN, RECEPCION)
+    consulta = db.query(Paciente).filter(Paciente.id_clinica == tenant_id)
+    if q.strip():
+        t = f"%{q.strip()}%"
+        consulta = consulta.filter((Paciente.nombres.ilike(t)) | (Paciente.apellidos.ilike(t)) | (Paciente.ci.ilike(t)))
+    return [{"id_paciente": p.id_paciente, "nombre": f"{p.nombres} {p.apellidos}", "ci": p.ci}
+            for p in consulta.order_by(Paciente.apellidos).limit(20)]
+
+
 @router.get("/identidad/revision")
 def pendientes_revision(db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, RECEPCION, ADMIN)
-    return [_fila(v, "id", "id_paciente", "similitud", "intentos", "estado")
-            for v in db.query(VerificacionIdentidad).filter_by(id_clinica=tenant_id, estado="EN_REVISION")]
+    filas = db.query(VerificacionIdentidad).filter_by(id_clinica=tenant_id, estado="EN_REVISION").all()
+    nombres = _nombres_pacientes(db, [v.id_paciente for v in filas])
+    return [{**_fila(v, "id", "id_paciente", "similitud", "intentos", "estado"), "paciente": nombres.get(v.id_paciente)}
+            for v in filas]
 
 
 @router.post("/identidad/{id}/{decision}")
@@ -537,9 +558,12 @@ def bandeja(db: Db, user: UsuarioActual, tenant_id: Tenant):
                                                ConsultaAsincrona.estado != "RESPONDIDA")
     ahora = _ahora()
     salida = []
+    q = q.all()
+    nombres = _nombres_pacientes(db, [c.id_paciente for c in q])
     for c in q:
         plazo = c.plazo if c.plazo.tzinfo else c.plazo.replace(tzinfo=timezone.utc)
-        salida.append({**_fila(c, "id", "descripcion", "prioridad", "puntaje_ia", "estado", "respuesta"),
+        salida.append({**_fila(c, "id", "descripcion", "prioridad", "puntaje_ia", "estado", "respuesta", "fotos", "id_paciente"),
+                       "paciente": nombres.get(c.id_paciente), "creado_en": getattr(c, "creado_en", None),
                        "plazo": plazo, "vencida": c.estado != "RESPONDIDA" and plazo < ahora})
     return sorted(salida, key=lambda x: (not x["vencida"], ORDEN[x["prioridad"]], x["plazo"]))
 
@@ -724,8 +748,17 @@ def panel_riesgo(db: Db, user: UsuarioActual, tenant_id: Tenant, nivel: Optional
     q = db.query(RiesgoInasistencia).filter_by(id_clinica=tenant_id)
     if nivel:
         q = q.filter_by(nivel=nivel)
-    return [_fila(r, "id_cita", "probabilidad", "nivel", "factores", "accion")
-            for r in q.order_by(RiesgoInasistencia.probabilidad.desc())]
+    filas = q.order_by(RiesgoInasistencia.probabilidad.desc()).all()
+    citas = {c.id_cita: c for c in db.query(Cita).filter(Cita.id_cita.in_([r.id_cita for r in filas] or [0]))}
+    nombres = _nombres_pacientes(db, [c.id_paciente for c in citas.values()])
+    salida = []
+    for r in filas:
+        c = citas.get(r.id_cita)
+        salida.append({**_fila(r, "id_cita", "probabilidad", "nivel", "factores", "accion"),
+                       "paciente": nombres.get(c.id_paciente) if c else None,
+                       "fecha": c.fecha_cita if c else None, "hora": c.hora_inicio if c else None,
+                       "modalidad": c.modalidad if c else None})
+    return salida
 
 
 @router.post("/inasistencias/{id_cita}/{accion}")
@@ -822,7 +855,8 @@ def alertas(db: Db, user: UsuarioActual, tenant_id: Tenant, estado: Optional[str
     q = db.query(AlertaEpidemiologica).filter_by(id_clinica=tenant_id)
     if estado:
         q = q.filter_by(estado=estado)
-    return [_fila(a, "id", "codigo_cie", "semana", "casos", "umbral", "estado")
+    return [{**_fila(a, "id", "codigo_cie", "semana", "casos", "umbral", "estado"),
+             "enfermedad": A.NOMBRES_CIE.get((a.codigo_cie or "")[:3], a.codigo_cie)}
             for a in q.order_by(AlertaEpidemiologica.semana.desc())]
 
 

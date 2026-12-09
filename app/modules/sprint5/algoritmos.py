@@ -328,3 +328,14 @@ def reconocer_pastilla(foto_b64: str):
     p = ses.run(None, {ses.get_inputs()[0].name: x})[0][0]
     i = int(np.argmax(p))
     return cfg["clases"][i], round(float(p[i]), 3)
+
+
+# Nombres comunes de los códigos CIE-10 más frecuentes (para mostrar en vigilancia epidemiológica)
+NOMBRES_CIE = {
+    "A09": "Diarrea y gastroenteritis", "A90": "Dengue", "A91": "Dengue grave", "B05": "Sarampión", "B01": "Varicela",
+    "J00": "Resfriado común", "J02": "Faringitis aguda", "J03": "Amigdalitis aguda", "J06": "Infección respiratoria alta",
+    "J09": "Gripe (influenza)", "J10": "Gripe (influenza)", "J11": "Gripe (influenza)", "J12": "Neumonía viral",
+    "J18": "Neumonía", "J20": "Bronquitis aguda", "J45": "Asma", "U07": "COVID-19", "A15": "Tuberculosis",
+    "B34": "Infección viral", "H10": "Conjuntivitis", "N39": "Infección urinaria", "K29": "Gastritis",
+    "I10": "Hipertensión", "E11": "Diabetes tipo 2", "A01": "Fiebre tifoidea", "B54": "Malaria", "A27": "Leptospirosis",
+}
