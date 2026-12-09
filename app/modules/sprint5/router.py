@@ -598,7 +598,13 @@ def analizar_tos(datos: TosIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
     clase, conf = A.clasificar_tos(car)
     metodo = "reglas"
     modelo = A.modelo_tos()
-    if clase != "SIN_TOS" and modelo is not None:
+    v2 = A.modelos_tos_v2() if clase != "SIN_TOS" else None
+    salud = None
+    if v2 is not None:
+        r = A.predecir_tos_v2(A.vector_tos_v2(datos.muestras, datos.fs), v2)
+        (clase, conf), salud = r["tipo"], r["salud"]
+        metodo = "COUGHVID v2 (ONNX, calibrado)"
+    elif clase != "SIN_TOS" and modelo is not None:
         # Doble control: la red (COUGHVID) y la regla acústica deben coincidir, la red debe estar segura
         # y el audio debe parecerse a los del entrenamiento; si no, el resultado es NO_CONCLUYENTE.
         v = A.vector_tos(datos.muestras, datos.fs)
@@ -611,6 +617,8 @@ def analizar_tos(datos: TosIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
         else:
             clase, conf = "NO_CONCLUYENTE", round(max(p_ia, conf), 3)
     car["metodo"] = metodo
+    if salud is not None:
+        car["salud"], car["confianza_salud"] = salud
     if clase == "SIN_TOS":
         return {"clase": clase, "mensaje": "No se detectó tos; grabe de nuevo"}
     a = AnalisisTos(id_clinica=tenant_id, id_paciente=pac.id_paciente, clase=clase, confianza=conf,
@@ -618,6 +626,7 @@ def analizar_tos(datos: TosIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
     db.add(a)
     db.commit()
     return {"id": a.id, "clase": clase, "confianza": conf, "episodios": car["episodios"], "metodo": metodo,
+            "salud": car.get("salud"), "confianza_salud": car.get("confianza_salud"),
             "aviso": "Resultado orientativo: no reemplaza la evaluación médica"}
 
 
@@ -625,7 +634,7 @@ def analizar_tos(datos: TosIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
 def mis_analisis_tos(db: Db, user: UsuarioActual, tenant_id: Tenant):
     pac = paciente_del_usuario(db, user, tenant_id)
     filas = db.query(AnalisisTos).filter_by(id_paciente=pac.id_paciente, id_clinica=tenant_id)
-    return [_fila(a, "id", "clase", "confianza", "episodios", "creado_en")
+    return [{**_fila(a, "id", "clase", "confianza", "episodios", "creado_en"), "salud": (a.caracteristicas or {}).get("salud")}
             for a in sorted(filas, key=lambda a: a.creado_en, reverse=True)]
 
 
@@ -633,7 +642,7 @@ def mis_analisis_tos(db: Db, user: UsuarioActual, tenant_id: Tenant):
 def historial_tos(id_paciente: int, db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, MEDICO)
     paciente_de_entidad(db, id_paciente, tenant_id)
-    return [_fila(a, "id", "clase", "confianza", "episodios", "creado_en")
+    return [{**_fila(a, "id", "clase", "confianza", "episodios", "creado_en"), "salud": (a.caracteristicas or {}).get("salud")}
             for a in db.query(AnalisisTos).filter_by(id_paciente=id_paciente, id_clinica=tenant_id)]
 
 
@@ -831,6 +840,26 @@ def _recordatorio_reforzado(db, cita: Cita) -> bool:
 
 
 # ============================================================ CU47 Epidemiología
+def _diagnosticos_hce(db, tenant_id: int, desde: date, hasta: date):
+    """Diagnósticos reales registrados en la historia clínica: consultas, fichas y teleconsultas."""
+    from sqlalchemy import text
+    sql = text("""
+        SELECT d.codigo_cie, CAST(c.fecha_consulta AS DATE) FROM diagnosticos d JOIN consultas c ON c.id_consulta = d.id_consulta
+         WHERE c.id_clinica = :t AND c.fecha_consulta >= :a AND c.fecha_consulta < :b
+        UNION ALL
+        SELECT codigo_cie10, fecha_atencion FROM fichas_clinicas
+         WHERE id_clinica = :t AND codigo_cie10 IS NOT NULL AND fecha_atencion >= :a AND fecha_atencion < :b
+        UNION ALL
+        SELECT diagnostico_cie10, CAST(fecha_inicio AS DATE) FROM sesiones_teleconsulta
+         WHERE id_clinica = :t AND diagnostico_cie10 IS NOT NULL AND fecha_inicio >= :a AND fecha_inicio < :b""")
+    try:
+        with db.begin_nested():
+            return [(r[0], r[1] if isinstance(r[1], date) else date.fromisoformat(str(r[1])[:10]))
+                    for r in db.execute(sql, {"t": tenant_id, "a": desde, "b": hasta})]
+    except Exception:
+        return []
+
+
 @router.post("/epidemiologia/detectar")
 def detectar_brotes(db: Db, user: UsuarioActual, tenant_id: Tenant, semana: Optional[date] = None,
                     semanas_historial: int = Query(8, ge=3, le=52)):
@@ -840,9 +869,13 @@ def detectar_brotes(db: Db, user: UsuarioActual, tenant_id: Tenant, semana: Opti
     filas = db.query(DiagnosticoSemanal).filter(DiagnosticoSemanal.id_clinica == tenant_id,
                                                 DiagnosticoSemanal.fecha >= desde,
                                                 DiagnosticoSemanal.fecha < inicio + timedelta(days=7)).all()
+    casos_hce = [(d.codigo_cie, d.fecha) for d in filas] + _diagnosticos_hce(db, tenant_id, desde, inicio + timedelta(days=7))
     por_codigo: Dict[str, Counter] = {}
-    for d in filas:
-        por_codigo.setdefault(d.codigo_cie, Counter())[A.lunes(d.fecha)] += 1
+    for cie, fecha in casos_hce:
+        if not cie or not fecha:
+            continue
+        # se agrupa por categoría CIE-10 de 3 caracteres (J06.9 y J06.0 cuentan como J06)
+        por_codigo.setdefault(cie.strip().upper()[:3], Counter())[A.lunes(fecha)] += 1
     nuevas = []
     for cie, conteo in por_codigo.items():
         historial = [conteo.get(inicio - timedelta(weeks=k), 0) for k in range(1, semanas_historial + 1)]

@@ -339,3 +339,103 @@ NOMBRES_CIE = {
     "B34": "Infección viral", "H10": "Conjuntivitis", "N39": "Infección urinaria", "K29": "Gastritis",
     "I10": "Hipertensión", "E11": "Diabetes tipo 2", "A01": "Fiebre tifoidea", "B54": "Malaria", "A27": "Leptospirosis",
 }
+
+
+# ---------------------------------------------------------------- CU44 tos v2 (modelos ONNX)
+def _segmentos_tos(energia: np.ndarray):
+    """Tramos de tos (índices de trama) con la misma lógica que caracteristicas_audio."""
+    suave = np.convolve(energia, np.ones(5) / 5, mode="same")
+    umbral = max(4 * np.median(suave), 0.08 * suave.max()) + 1e-12
+    activo = suave > umbral
+    tramos, ini = [], None
+    for i, a in enumerate(np.append(activo, False)):
+        if a and ini is None:
+            ini = i
+        elif not a and ini is not None:
+            tramos.append([ini, i]); ini = None
+    unidos = []
+    for t in tramos:
+        if unidos and t[0] - unidos[-1][1] < 35:
+            unidos[-1][1] = t[1]
+        else:
+            unidos.append(t)
+    return [t for t in unidos if t[1] - t[0] >= 6]
+
+
+def vector_tos_v2(muestras: Sequence[float], fs: int) -> np.ndarray:
+    """82 características robustas al micrófono: MFCC (media, desvío, delta), forma del espectro,
+    reparto de energía por bandas y forma temporal de cada tos. Se usa igual al entrenar y al predecir."""
+    x = np.asarray(muestras, dtype=float)
+    if len(x) < fs // 2:
+        raise ValueError("Audio demasiado corto")
+    x = x - x.mean()
+    x = x / (np.abs(x).max() + 1e-9)
+    n_fft, paso = int(0.025 * fs), int(0.010 * fs)
+    tramas = np.array([x[i:i + n_fft] for i in range(0, len(x) - n_fft, paso)])
+    energia = (tramas ** 2).mean(axis=1)
+    segs = _segmentos_tos(energia)
+    sel = np.zeros(len(tramas), bool)
+    for a, b in segs:
+        sel[a:b] = True
+    if sel.sum() < 5:
+        sel[:] = energia > np.median(energia)
+    t = tramas[sel]
+    esp = np.abs(np.fft.rfft(t * np.hanning(n_fft), axis=1)) ** 2 + 1e-12
+    f = np.fft.rfftfreq(n_fft, 1 / fs)
+    mel = np.log(esp @ _mel_banco(fs, n_fft).T + 1e-10)
+    k = np.arange(mel.shape[1])
+    mfcc = mel @ np.cos(np.pi / mel.shape[1] * (k + 0.5)[None, :] * np.arange(20)[:, None]).T
+    delta = np.diff(mfcc, axis=0) if len(mfcc) > 1 else np.zeros_like(mfcc)
+    total = esp.sum(axis=1)
+    centroide = (esp * f).sum(1) / total
+    ancho = np.sqrt((esp * (f[None, :] - centroide[:, None]) ** 2).sum(1) / total)
+    acum = np.cumsum(esp, axis=1) / total[:, None]
+    rolloff = f[(acum < 0.85).sum(1).clip(0, len(f) - 1)]
+    planitud = np.exp(np.log(esp).mean(1)) / esp.mean(1)
+    zcr = (np.abs(np.diff(np.sign(t), axis=1)) > 0).mean(1)
+    bandas = [(0, 300), (300, 700), (700, 1500), (1500, 3000), (3000, 5000), (5000, fs / 2)]
+    reparto = np.array([esp[:, (f >= a) & (f < b)].sum() for a, b in bandas]) / esp.sum()
+    durs = np.array([(b - a) * 0.010 for a, b in segs]) if segs else np.array([0.0])
+    ataque = []
+    for a, b in segs:
+        e = energia[a:b]
+        ataque.append((int(e.argmax()) + 1) / len(e))
+    loge = np.log(energia[sel] + 1e-10)
+    return np.concatenate([
+        mfcc.mean(0), mfcc.std(0), np.abs(delta).mean(0)[:12],
+        [centroide.mean() / 1000, centroide.std() / 1000, ancho.mean() / 1000, rolloff.mean() / 1000,
+         planitud.mean(), planitud.std(), zcr.mean(), zcr.std(), loge.std()],
+        np.log(reparto + 1e-6),
+        [len(segs), durs.mean(), durs.std(), np.mean(ataque) if ataque else 0.0, sel.mean()],
+    ]).astype(np.float32)
+
+
+_TOS_V2 = None
+
+
+def modelos_tos_v2():
+    """Carga los dos modelos ONNX de tos (tipo y salud) y sus umbrales; None si no existen."""
+    global _TOS_V2
+    if _TOS_V2 is None:
+        import json
+        from pathlib import Path
+        base = Path(__file__).parent / "modelos"
+        if not (base / "tos_v2.json").exists():
+            return None
+        import onnxruntime as ort
+        meta = json.loads((base / "tos_v2.json").read_text())
+        _TOS_V2 = {t: (ort.InferenceSession(str(base / f"tos_{t}.onnx"), providers=["CPUExecutionProvider"]), meta[t])
+                   for t in ("tipo", "salud")}
+    return _TOS_V2
+
+
+def predecir_tos_v2(v: np.ndarray, modelos: dict) -> Dict[str, tuple]:
+    """Devuelve {'tipo': (clase|NO_CONCLUYENTE, prob), 'salud': (clase|NO_CONCLUYENTE, prob)}."""
+    salida = {}
+    for tarea, (sesion, meta) in modelos.items():
+        res = sesion.run(None, {sesion.get_inputs()[0].name: v.reshape(1, -1).astype(np.float32)})
+        p = np.asarray(res[1])[0]
+        i = int(p.argmax())
+        clase = meta["clases"][i] if p[i] >= meta["umbral"] else "NO_CONCLUYENTE"
+        salida[tarea] = (clase, round(float(p[i]), 3))
+    return salida
