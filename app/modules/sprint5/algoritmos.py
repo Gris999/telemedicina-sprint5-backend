@@ -235,6 +235,26 @@ def modelo_piel():
     return _MODELO_PIEL
 
 
+def nitidez(foto_b64: str) -> float:
+    """Varianza del laplaciano: < 6 = foto borrosa (medido en fotos ISIC y de pastillas)."""
+    import base64, io
+    from PIL import Image
+    g = np.asarray(Image.open(io.BytesIO(base64.b64decode(foto_b64.split(",")[-1]))).convert("L").resize((256, 256)), float)
+    lap = g[1:-1, 1:-1] * 4 - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
+    return float(lap.var())
+
+
+def fotos_nitidas(fotos_b64: Sequence[str]) -> list:
+    salida = []
+    for f in fotos_b64:
+        try:
+            if nitidez(f) >= 6:
+                salida.append(f)
+        except Exception:  # noqa: BLE001
+            pass
+    return salida
+
+
 def probabilidad_lesion(fotos_b64: Sequence[str]):
     """Probabilidad máxima de lesión sospechosa entre las fotos (None si no hay modelo o fotos válidas)."""
     import base64

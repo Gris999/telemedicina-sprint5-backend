@@ -539,7 +539,9 @@ ORDEN = {"ALTA": 0, "MEDIA": 1, "BAJA": 2}
 def crear_asincrona(datos: AsincronaIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, PACIENTE)
     pac = paciente_del_usuario(db, user, tenant_id)
-    prob_imagen = A.probabilidad_lesion(datos.fotos)
+    nitidas = A.fotos_nitidas(datos.fotos)
+    # una foto borrosa no se analiza: la IA no "baja" la prioridad por una imagen que no puede ver bien
+    prob_imagen = A.probabilidad_lesion(nitidas) if nitidas else None
     prioridad, puntaje, horas = A.priorizar(datos.descripcion, len(datos.fotos), prob_imagen)
     c = ConsultaAsincrona(id_clinica=tenant_id, id_paciente=pac.id_paciente, descripcion=datos.descripcion,
                           fotos=datos.fotos, prioridad=prioridad, puntaje_ia=puntaje,
@@ -547,7 +549,8 @@ def crear_asincrona(datos: AsincronaIn, db: Db, user: UsuarioActual, tenant_id: 
     db.add(c)
     db.commit()
     return {"id": c.id, "prioridad": prioridad, "puntaje_ia": puntaje, "plazo_horas": horas,
-            "probabilidad_lesion": prob_imagen}
+            "probabilidad_lesion": prob_imagen, "fotos_borrosas": len(datos.fotos) - len(nitidas),
+            "aviso": "Alguna foto salió borrosa y no fue analizada por la IA; el médico igual la verá." if len(nitidas) < len(datos.fotos) else None}
 
 
 @router.get("/consultas-asincronas")
