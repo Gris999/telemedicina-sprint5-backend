@@ -1,0 +1,37 @@
+{
+ "modelo": "Regresión logística",
+ "dataset": "Medical Appointment No Shows (110.527 citas, Brasil 2016)",
+ "entrenado": "2026-12-09",
+ "intercepto": -2.0304,
+ "coeficientes": {
+  "inasistencias_previas": 0.5891,
+  "citas_previas": -0.0791,
+  "log_dias_anticipacion": 0.5697,
+  "primera_vez": -0.1225,
+  "edad_decadas": -0.0775,
+  "recordatorio": -0.1277,
+  "lunes": -0.0181,
+  "sabado": 0.0084
+ },
+ "umbral_alto": 0.3406,
+ "umbral_medio": 0.1719,
+ "prueba": {
+  "auc": 0.717,
+  "auc_gradient_boosting": 0.737,
+  "niveles": {
+   "ALTO": {
+    "citas": 0.2,
+    "faltan_realmente": 0.342
+   },
+   "MEDIO": {
+    "citas": 0.3,
+    "faltan_realmente": 0.242
+   },
+   "BAJO": {
+    "citas": 0.5,
+    "faltan_realmente": 0.087
+   }
+  },
+  "captura_alto": 0.371
+ }
+}

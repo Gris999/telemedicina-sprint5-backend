@@ -448,14 +448,16 @@ def medir_rppg(datos: RppgIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
         r = A.estimar_signos(datos.rgb, datos.fps)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    suficiente = r.calidad >= 0.25
+    suficiente = r.confiable
     if suficiente:
         s = SignoVital(id_clinica=tenant_id, id_cita=datos.id_cita, frecuencia_cardiaca=r.lpm,
                        frecuencia_respiratoria=r.rpm, calidad=r.calidad)
         db.add(s)
         db.commit()
-    return {"lpm": r.lpm, "rpm": r.rpm, "calidad": r.calidad, "registrado": suficiente,
-            "mensaje": None if suficiente else "Calidad insuficiente: mejore la luz y repita la medición"}
+    return {"lpm": r.lpm, "rpm": r.rpm, "calidad": r.calidad, "consistencia": r.consistencia, "registrado": suficiente,
+            "mensaje": None if suficiente else
+            "La señal no fue clara (poca luz o movimiento). No se registró ningún valor: mejore la luz de frente, "
+            "pida al paciente que se quede quieto y repita la medición."}
 
 
 # ============================================================ CU41 Anotaciones
@@ -731,14 +733,21 @@ def registrar_toma_foto(datos: TomaFotoIn, db: Db, user: UsuarioActual, tenant_i
 
 # ============================================================ CU46 Inasistencias
 def _factores(db, cita: Cita, hoy: date) -> Dict[str, float]:
-    previas = db.query(func.count(Cita.id_cita)).filter(
-        Cita.id_paciente == cita.id_paciente, Cita.estado.in_(["NO_ASISTIO", "AUSENTE"])).scalar() or 0
-    total = db.query(func.count(Cita.id_cita)).filter(Cita.id_paciente == cita.id_paciente).scalar() or 0
+    """Variables del modelo. Una cita pasada que no se completó ni se canceló cuenta como inasistencia."""
+    anteriores = db.query(Cita).filter(Cita.id_paciente == cita.id_paciente, Cita.id_cita != cita.id_cita,
+                                       Cita.fecha_cita < (cita.fecha_cita or hoy)).all()
+    previas = sum(1 for c in anteriores if (c.estado or "").strip() in ("NO_ASISTIO", "AUSENTE", "PENDIENTE", "CONFIRMADA")
+                  and c.fecha_cita and c.fecha_cita < hoy)
     creada = cita.fecha_creacion.date() if cita.fecha_creacion else hoy
-    hora = int((cita.hora_inicio or "12:00").split(":")[0])
-    return {"inasistencias_previas": float(previas), "dias_anticipacion": float(((cita.fecha_cita or hoy) - creada).days),
-            "hora_temprana": 1.0 if hora < 9 else 0.0, "sin_confirmar": 0.0 if cita.estado == "CONFIRMADA" else 1.0,
-            "primera_vez": 1.0 if total <= 1 else 0.0}
+    pac = db.query(Paciente).filter_by(id_paciente=cita.id_paciente).first()
+    edad = ((hoy - pac.fecha_nacimiento).days / 365.25) if pac and pac.fecha_nacimiento else 40.0
+    dia = (cita.fecha_cita or hoy).weekday()
+    r = db.query(RiesgoInasistencia).filter_by(id_cita=cita.id_cita).first()
+    return {"inasistencias_previas": float(previas), "citas_previas": float(len(anteriores)),
+            "dias_anticipacion": float(max(0, ((cita.fecha_cita or hoy) - creada).days)),
+            "primera_vez": 1.0 if not anteriores else 0.0, "edad": round(edad, 1),
+            "recordatorio": 1.0 if r is not None and r.accion == "RECORDATORIO" else 0.0,
+            "lunes": 1.0 if dia == 0 else 0.0, "sabado": 1.0 if dia == 5 else 0.0}
 
 
 @router.post("/inasistencias/calcular")

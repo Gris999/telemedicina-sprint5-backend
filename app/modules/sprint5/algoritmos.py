@@ -53,18 +53,40 @@ class ResultadoRppg:
     lpm: int | None
     rpm: int | None
     calidad: float
+    consistencia: float = 0.0
+    confiable: bool = False
+    respiracion_confiable: bool = False
+
+
+UMBRAL_SNR_PULSO = 0.15
+UMBRAL_CONSISTENCIA = 0.60
+
+
+def _consistencia(senal: np.ndarray, fs: float, f_min: float, f_max: float, ventana_s: float, f_ref: float):
+    """Fracción de ventanas deslizantes cuyo pico coincide (±6 lpm) con la frecuencia global."""
+    n, paso = int(ventana_s * fs), int(ventana_s * fs / 4)
+    picos = [_frecuencia_dominante(senal[i:i + n], fs, f_min, f_max)[0] for i in range(0, len(senal) - n + 1, paso)]
+    picos = [p for p in picos if p]
+    if not picos or not f_ref:
+        return 0.0
+    return float(np.mean([abs(p - f_ref) * 60 <= 6 for p in picos]))
 
 
 def estimar_signos(rgb: Sequence[Sequence[float]], fps: float) -> ResultadoRppg:
+    """Pulso (POS) y respiración; solo se informan si la señal es fuerte (SNR) y estable en el tiempo."""
     x = np.asarray(rgb, dtype=float)
     if x.ndim != 2 or x.shape[1] != 3 or len(x) < fps * 10:
         raise ValueError("Se requieren al menos 10 s de muestras RGB")
     pulso = _pasa_banda(algoritmo_pos(x, fps), fps, 0.7, 4.0)
     f_c, q_c = _frecuencia_dominante(pulso, fps, 0.7, 4.0)
-    # respiración: modulación lenta de la intensidad (0.1-0.5 Hz)
+    cons = _consistencia(pulso, fps, 0.7, 4.0, 8.0, f_c)
+    confiable = bool(f_c and q_c >= UMBRAL_SNR_PULSO and cons >= UMBRAL_CONSISTENCIA)
+    # respiración: modulación lenta de la intensidad (0.1-0.5 Hz); exige pico claro
     resp = _pasa_banda(x.mean(axis=1), fps, 0.1, 0.5)
-    f_r, _ = _frecuencia_dominante(resp, fps, 0.1, 0.5)
-    return ResultadoRppg(round(f_c * 60) if f_c else None, round(f_r * 60) if f_r else None, round(q_c, 3))
+    f_r, q_r = _frecuencia_dominante(resp, fps, 0.1, 0.5)
+    resp_ok = bool(confiable and f_r and q_r >= 0.45 and len(x) >= fps * 20)
+    return ResultadoRppg(round(f_c * 60) if confiable else None, round(f_r * 60) if resp_ok else None,
+                         round(q_c, 3), round(cons, 2), confiable, resp_ok)
 
 
 # ---------------------------------------------------------------- CU44 tos
@@ -266,14 +288,29 @@ UMBRAL_ROSTRO = 0.80
 
 
 # ---------------------------------------------------------------- CU46 inasistencia
-PESOS = {"intercepto": -2.2, "inasistencias_previas": 0.9, "dias_anticipacion": 0.04,
-         "hora_temprana": 0.5, "sin_confirmar": 1.1, "primera_vez": 0.4}
+_MODELO_INASISTENCIA = None
+
+
+def modelo_inasistencia() -> dict:
+    """Regresión logística entrenada con 110.527 citas reales (modelos/inasistencias.json)."""
+    global _MODELO_INASISTENCIA
+    if _MODELO_INASISTENCIA is None:
+        import json
+        from pathlib import Path
+        _MODELO_INASISTENCIA = json.loads((Path(__file__).parent / "modelos" / "inasistencias.json").read_text())
+    return _MODELO_INASISTENCIA
 
 
 def riesgo_inasistencia(f: Dict[str, float]):
-    z = PESOS["intercepto"] + sum(PESOS[k] * float(v) for k, v in f.items() if k in PESOS)
+    """Probabilidad de que el paciente falte y nivel (ALTO = 20 % de mayor riesgo en la prueba)."""
+    m = modelo_inasistencia()
+    v = {"inasistencias_previas": f.get("inasistencias_previas", 0), "citas_previas": f.get("citas_previas", 0),
+         "log_dias_anticipacion": math.log1p(max(0.0, min(180.0, f.get("dias_anticipacion", 0)))),
+         "primera_vez": f.get("primera_vez", 0), "edad_decadas": f.get("edad", 40) / 10,
+         "recordatorio": f.get("recordatorio", 0), "lunes": f.get("lunes", 0), "sabado": f.get("sabado", 0)}
+    z = m["intercepto"] + sum(m["coeficientes"][k] * float(x) for k, x in v.items())
     p = 1 / (1 + math.exp(-z))
-    return round(p, 3), ("ALTO" if p >= 0.5 else "MEDIO" if p >= 0.3 else "BAJO")
+    return round(p, 3), ("ALTO" if p >= m["umbral_alto"] else "MEDIO" if p >= m["umbral_medio"] else "BAJO")
 
 
 # ---------------------------------------------------------------- CU47 umbral epidemiológico
