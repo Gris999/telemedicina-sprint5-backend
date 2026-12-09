@@ -17,8 +17,8 @@ class Settings(BaseSettings):
     DB_CHANNEL_BINDING: str = ""
 
     # JWT
-    JWT_SECRET_KEY: str = "clave_secreta_super_segura_telemedicina_2026_jwt_access"
-    JWT_REFRESH_SECRET_KEY: str = "clave_secreta_super_segura_telemedicina_2026_jwt_refresh"
+    JWT_SECRET_KEY: str = "cambiar-en-env"
+    JWT_REFRESH_SECRET_KEY: str = "cambiar-en-env"
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # Recuperación de contraseña (CU23)
     # Clave usada para derivar el código de 6 dígitos con HMAC (sin BD)
-    JWT_RESET_SECRET_KEY: str = "clave_secreta_super_segura_telemedicina_2026_reset_code"
+    JWT_RESET_SECRET_KEY: str = "cambiar-en-env"
     # Ventana de validez del código (minutos)
     RESET_CODE_TTL_MINUTES: int = 30
     # Intentos fallidos permitidos antes del bloqueo
