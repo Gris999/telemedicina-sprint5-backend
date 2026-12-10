@@ -69,6 +69,16 @@ def formatear_cita_response(cita: Cita) -> CitaResponse:
                 if getattr(me, "es_principal", False):
                     break
 
+    clinica_nombre = ""
+    try:
+        from sqlalchemy.orm import object_session
+        from app.modules.auth.models import Clinica
+        ses = object_session(cita)
+        if ses is not None and getattr(cita, "id_clinica", None):
+            clinica_nombre = ses.query(Clinica.nombre).filter(Clinica.id_clinica == cita.id_clinica).scalar() or ""
+    except Exception:
+        clinica_nombre = ""
+
     created_dt = getattr(cita, "created_at", None) or getattr(cita, "fecha_creacion", None) or datetime.now()
     updated_dt = getattr(cita, "updated_at", None) or created_dt
 
@@ -89,6 +99,7 @@ def formatear_cita_response(cita: Cita) -> CitaResponse:
         paciente_iniciales=paciente_iniciales,
         medico_nombre=medico_nombre,
         especialidad_nombre=especialidad_nombre,
+        clinica_nombre=clinica_nombre,
         created_at=created_dt,
         updated_at=updated_dt,
     )

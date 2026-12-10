@@ -54,6 +54,7 @@ class CitaResponse(BaseModel):
     paciente_iniciales: str = ""
     medico_nombre: str = ""
     especialidad_nombre: Optional[str] = ""
+    clinica_nombre: Optional[str] = ""
 
     created_at: datetime
     updated_at: datetime
