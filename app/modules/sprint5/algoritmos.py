@@ -215,9 +215,11 @@ def predecir_tos(v: np.ndarray, m: dict):
 
 
 # ---------------------------------------------------------------- CU43 priorización
-PALABRAS_ALTA = {"sangrado": 3, "sangra": 3, "pus": 2, "fiebre": 2, "hinchazón": 1.5, "hinchado": 1.5,
-                 "dolor intenso": 3, "negro": 2, "crece": 1.5, "infección": 2, "supura": 2}
-PALABRAS_BAJA = {"leve": -1, "pequeño": -0.5, "estético": -1.5, "control": -1}
+# Raíces (sin tildes) para reconocer variantes: "sangra", "sangrado", "sangró"; "crece", "creció", "creciendo"...
+PALABRAS_ALTA = {"sangr": 3, "pus": 2, "fiebre": 2, "hinch": 1.5, "dolor intenso": 3, "mucho dolor": 3, "negr": 2,
+                 "oscur": 1.5, "crec": 1.5, "agrand": 1.5, "cambi": 1, "irregular": 1.5, "infecc": 2, "supur": 2,
+                 "herida": 1, "no cicatriza": 2, "no sana": 2}
+PALABRAS_BAJA = {"leve": -1, "pequen": -0.5, "estetic": -1.5, "control": -1}
 
 
 _MODELO_PIEL = None
@@ -287,12 +289,18 @@ def probabilidad_lesion(fotos_b64: Sequence[str]):
 
 def priorizar(descripcion: str, n_fotos: int, prob_imagen: float | None = None):
     """Prioridad combinando la IA de imagen (si hay foto) con señales de alarma del texto."""
-    t = descripcion.lower()
+    import unicodedata
+    t = "".join(c for c in unicodedata.normalize("NFD", descripcion.lower()) if unicodedata.category(c) != "Mn")
     puntaje = sum(p for k, p in PALABRAS_ALTA.items() if k in t) + sum(p for k, p in PALABRAS_BAJA.items() if k in t)
     puntaje += 0.3 * min(n_fotos, 3)
     if prob_imagen is not None:
         puntaje += 6 * (prob_imagen - 0.5)
     prob = 1 / (1 + math.exp(-(puntaje - 2)))
+    # Lesión con alta sospecha en la foto: urgente aunque el texto sea vago (detecta >90 % de malignas, ver piel.json)
+    if prob_imagen is not None and prob_imagen >= 0.7:
+        prob = max(prob, 0.7 + 0.3 * (prob_imagen - 0.7) / 0.3)
+    elif prob_imagen is not None and prob_imagen >= 0.5:
+        prob = max(prob, 0.4)
     if prob >= 0.7:
         return "ALTA", round(prob, 3), 4
     if prob >= 0.4:
