@@ -977,7 +977,7 @@ def validar_bundle(b: dict) -> List[str]:
 
 @router.get("/fhir/exportar/{id_paciente}")
 def exportar_fhir(id_paciente: int, db: Db, user: UsuarioActual, tenant_id: Tenant):
-    exigir_rol(user, MEDICO)
+    exigir_rol(user, MEDICO, ADMIN)
     p = paciente_de_entidad(db, id_paciente, tenant_id)
     if not consentimiento_vigente(db, id_paciente, tenant_id, "DATOS"):
         raise HTTPException(403, "El paciente no tiene consentimiento vigente para compartir datos (CU37)")
