@@ -420,6 +420,16 @@ def buscar_pacientes(db: Db, user: UsuarioActual, tenant_id: Tenant, q: str = ""
             for p in consulta.order_by(Paciente.apellidos).limit(20)]
 
 
+@router.get("/identidad/mia")
+def mi_verificacion(db: Db, user: UsuarioActual, tenant_id: Tenant):
+    exigir_rol(user, PACIENTE)
+    pac = paciente_del_usuario(db, user, tenant_id)
+    v = db.query(VerificacionIdentidad).filter_by(id_clinica=tenant_id, id_paciente=pac.id_paciente).first()
+    if v is None:
+        return {"estado": "SIN_VERIFICAR", "intentos": 0}
+    return _fila(v, "id", "estado", "intentos", "similitud")
+
+
 @router.get("/identidad/revision")
 def pendientes_revision(db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, RECEPCION, ADMIN)
