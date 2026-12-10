@@ -744,17 +744,18 @@ def registrar_toma_foto(datos: TomaFotoIn, db: Db, user: UsuarioActual, tenant_i
 
 # ============================================================ CU46 Inasistencias
 def _factores(db, cita: Cita, hoy: date) -> Dict[str, float]:
-    """Variables del modelo. Una cita pasada que no se completó ni se canceló cuenta como inasistencia."""
+    """Variables del modelo. Solo cuentan las inasistencias registradas (NO_ASISTIO/AUSENTE): una cita pasada que
+    quedó "confirmada" no prueba que el paciente faltó (el sistema no cierra todas las citas)."""
     anteriores = db.query(Cita).filter(Cita.id_paciente == cita.id_paciente, Cita.id_cita != cita.id_cita,
-                                       Cita.fecha_cita < (cita.fecha_cita or hoy)).all()
-    previas = sum(1 for c in anteriores if (c.estado or "").strip() in ("NO_ASISTIO", "AUSENTE", "PENDIENTE", "CONFIRMADA")
-                  and c.fecha_cita and c.fecha_cita < hoy)
+                                       Cita.fecha_cita < (cita.fecha_cita or hoy),
+                                       Cita.estado != "CANCELADA").all()
+    previas = min(10, sum(1 for c in anteriores if (c.estado or "").strip() in ("NO_ASISTIO", "AUSENTE")))
     creada = cita.fecha_creacion.date() if cita.fecha_creacion else hoy
     pac = db.query(Paciente).filter_by(id_paciente=cita.id_paciente).first()
     edad = ((hoy - pac.fecha_nacimiento).days / 365.25) if pac and pac.fecha_nacimiento else 40.0
     dia = (cita.fecha_cita or hoy).weekday()
     r = db.query(RiesgoInasistencia).filter_by(id_cita=cita.id_cita).first()
-    return {"inasistencias_previas": float(previas), "citas_previas": float(len(anteriores)),
+    return {"inasistencias_previas": float(previas), "citas_previas": float(min(30, len(anteriores))),
             "dias_anticipacion": float(max(0, ((cita.fecha_cita or hoy) - creada).days)),
             "primera_vez": 1.0 if not anteriores else 0.0, "edad": round(edad, 1),
             "recordatorio": 1.0 if r is not None and r.accion == "RECORDATORIO" else 0.0,
