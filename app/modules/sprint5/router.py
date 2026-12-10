@@ -185,6 +185,12 @@ def ingresar_sala(datos: PruebaIn, db: Db, user: UsuarioActual, tenant_id: Tenan
                  "microfono": "CORRECTO" if datos.microfono_ok else "ERROR", "red": red}
     if "ERROR" in resultado.values():
         raise HTTPException(422, {"mensaje": "La prueba de dispositivos falló", "resultado": resultado})
+    # Un paciente espera por una sola cita a la vez: se cierran sus entradas abiertas de otras citas.
+    otras = (db.query(EntradaSalaEspera).join(Cita, Cita.id_cita == EntradaSalaEspera.id_cita)
+             .filter(Cita.id_paciente == pac.id_paciente, EntradaSalaEspera.id_cita != cita.id_cita,
+                     EntradaSalaEspera.estado == "EN_ESPERA").all())
+    for o in otras:
+        o.estado = "ABANDONO"
     e = db.query(EntradaSalaEspera).filter_by(id_cita=cita.id_cita, estado="EN_ESPERA").first()
     if e is None:
         e = EntradaSalaEspera(id_clinica=tenant_id, id_cita=cita.id_cita, resultado_prueba=resultado)
@@ -200,9 +206,11 @@ def panel_sala(db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, MEDICO)
     filas = (db.query(EntradaSalaEspera, Cita, Paciente).join(Cita, Cita.id_cita == EntradaSalaEspera.id_cita)
              .join(Paciente, Paciente.id_paciente == Cita.id_paciente)
-             .filter(EntradaSalaEspera.id_clinica == tenant_id, EntradaSalaEspera.estado == "EN_ESPERA")
-             .order_by(Cita.hora_inicio).all())
+             .filter(EntradaSalaEspera.id_clinica == tenant_id, EntradaSalaEspera.estado == "EN_ESPERA",
+                     EntradaSalaEspera.ingreso_en >= _ahora() - timedelta(hours=12))
+             .order_by(EntradaSalaEspera.ingreso_en).all())
     return [{"id": e.id, "id_cita": c.id_cita, "paciente": f"{p.nombres} {p.apellidos}", "hora": c.hora_inicio,
+             "fecha": c.fecha_cita.isoformat() if c.fecha_cita else None, "estado": e.estado,
              "resultado": e.resultado_prueba, "ingreso_en": e.ingreso_en} for e, c, p in filas]
 
 
