@@ -130,6 +130,10 @@ def clasificar_tos(c: Dict[str, float]):
     """Reglas: la tos seca tiene más energía en alta frecuencia; la productiva es más grave y ruidosa."""
     if c["episodios"] == 0:
         return "SIN_TOS", 0.9
+    # Una tos es un estallido ruidoso (en COUGHVID el 99 % tiene zcr >= 0.076). Un zumbido, un tono o una voz
+    # grave tienen zcr muy bajo: no es tos aunque haya energía.
+    if c["zcr"] < 0.05:
+        return "SIN_TOS", 0.8
     puntaje = (c["centroide_hz"] - 1500) / 800 + (c["zcr"] - 0.15) / 0.1
     prob_seca = 1 / (1 + math.exp(-puntaje))
     return ("SECA", round(prob_seca, 3)) if prob_seca >= 0.5 else ("PRODUCTIVA", round(1 - prob_seca, 3))

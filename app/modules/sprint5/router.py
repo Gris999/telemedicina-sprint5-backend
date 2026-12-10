@@ -633,7 +633,7 @@ def analizar_tos(datos: TosIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
     if salud is not None:
         car["salud"], car["confianza_salud"] = salud
     if clase == "SIN_TOS":
-        return {"clase": clase, "mensaje": "No se detectó tos; grabe de nuevo"}
+        return {"clase": clase, "mensaje": "No se escuchó ninguna tos. Acerque el teléfono a la boca (20–30 cm), tosa fuerte 2 o 3 veces y evite ruidos de fondo."}
     a = AnalisisTos(id_clinica=tenant_id, id_paciente=pac.id_paciente, clase=clase, confianza=conf,
                     episodios=car["episodios"], caracteristicas=car)
     db.add(a)
