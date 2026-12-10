@@ -165,9 +165,10 @@ class PruebaIn(BaseModel):
 
 
 def _evaluar_red(v: float, l: float) -> str:
-    if v >= 1.5 and l <= 150:
+    # l = ida y vuelta completa al API (TLS + servidor + BD), no un ping: ~300-900 ms es normal con buena conexión.
+    if v >= 1.0 and l <= 1200:
         return "CORRECTO"
-    return "ADVERTENCIA" if v >= 0.5 and l <= 400 else "ERROR"
+    return "ADVERTENCIA" if v >= 0.3 and l <= 3500 else "ERROR"
 
 
 @router.post("/sala-espera/ingresar", status_code=201)
