@@ -938,23 +938,48 @@ def atender_alerta(id: int, db: Db, user: UsuarioActual, tenant_id: Tenant):
 
 
 # ============================================================ CU48 HL7 FHIR R4
+def _uuid(tipo: str, ident) -> str:
+    import uuid
+    return f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, f'telemedicina-sprint5/{tipo}/{ident}')}"
+
+
+def _sin_vacios(x):
+    """FHIR no admite null ni listas/objetos vacíos."""
+    if isinstance(x, dict):
+        d = {k: _sin_vacios(v) for k, v in x.items()}
+        return {k: v for k, v in d.items() if v not in (None, "", [], {})}
+    if isinstance(x, list):
+        return [v for v in (_sin_vacios(i) for i in x) if v not in (None, "", [], {})]
+    return x
+
+
 def bundle_paciente(p: Paciente, signos: List[SignoVital]) -> dict:
-    genero = {"M": "male", "F": "female"}.get((p.genero or "").upper(), "other")
-    entradas = [{"fullUrl": f"urn:uuid:paciente-{p.id_paciente}", "resource": {
+    genero = {"M": "male", "F": "female", "MASCULINO": "male", "FEMENINO": "female"}.get((p.genero or "").upper(), "unknown")
+    ref_pac = _uuid("Patient", p.id_paciente)
+    entradas = [{"fullUrl": ref_pac, "resource": {
         "resourceType": "Patient", "id": str(p.id_paciente),
-        "identifier": [{"system": "urn:bo:ci", "value": f"{p.ci}{p.complemento or ''}"}],
+        "identifier": [{"system": "urn:bo:ci", "value": f"{p.ci or ''}{p.complemento or ''}"}],
         "name": [{"family": p.apellidos, "given": [p.nombres]}], "gender": genero,
         "birthDate": p.fecha_nacimiento.isoformat() if p.fecha_nacimiento else None,
-        "telecom": [{"system": "phone", "value": p.telefono}]}}]
+        "telecom": [{"system": "phone", "value": p.telefono}] if p.telefono else None}}]
+    categoria = [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                              "code": "vital-signs", "display": "Vital Signs"}]}]
     for s in signos:
-        if s.frecuencia_cardiaca:
-            entradas.append({"fullUrl": f"urn:uuid:obs-fc-{s.id}", "resource": {
-                "resourceType": "Observation", "status": "final",
-                "code": {"coding": [{"system": "http://loinc.org", "code": "8867-4", "display": "Heart rate"}]},
-                "subject": {"reference": f"urn:uuid:paciente-{p.id_paciente}"},
-                "valueQuantity": {"value": s.frecuencia_cardiaca, "unit": "/min",
+        fecha = getattr(s, "creado_en", None) or getattr(s, "fecha", None) or getattr(s, "created_at", None)
+        for campo, loinc, nombre in (("frecuencia_cardiaca", "8867-4", "Heart rate"),
+                                     ("frecuencia_respiratoria", "9279-1", "Respiratory rate")):
+            valor = getattr(s, campo, None)
+            if not valor:
+                continue
+            entradas.append({"fullUrl": _uuid(f"Observation-{campo}", s.id), "resource": {
+                "resourceType": "Observation", "id": f"{campo.replace('_', '-')}-{s.id}", "status": "final",
+                "category": categoria,
+                "code": {"coding": [{"system": "http://loinc.org", "code": loinc, "display": nombre}], "text": nombre},
+                "subject": {"reference": ref_pac},
+                "effectiveDateTime": fecha.isoformat() if fecha else None,
+                "valueQuantity": {"value": valor, "unit": "/min",
                                   "system": "http://unitsofmeasure.org", "code": "/min"}}})
-    return {"resourceType": "Bundle", "type": "collection", "entry": entradas}
+    return _sin_vacios({"resourceType": "Bundle", "type": "collection", "entry": entradas})
 
 
 def validar_bundle(b: dict) -> List[str]:
