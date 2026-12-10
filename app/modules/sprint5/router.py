@@ -49,6 +49,8 @@ class FirmaIn(BaseModel):
     firma_png: str = Field(min_length=20, description="Trazo manuscrito en base64")
     biometria_ok: bool
     dispositivo: Optional[str] = None
+    metodo: Optional[str] = Field(None, description="ROSTRO, HUELLA, PIN o CONTRASENA")
+    password: Optional[str] = Field(None, description="Solo si el teléfono no tiene biometría ni bloqueo")
 
 
 class RevocarIn(BaseModel):
@@ -98,7 +100,10 @@ def plantilla_vigente(db: Db, user: UsuarioActual, tenant_id: Tenant, tipo: str 
 def firmar(datos: FirmaIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
     exigir_rol(user, PACIENTE)
     if not datos.biometria_ok:
-        raise HTTPException(422, "La confirmación biométrica del dispositivo es obligatoria")
+        # teléfonos sin huella, rostro ni bloqueo de pantalla: se confirma con la contraseña de la cuenta
+        from app.core.security import verify_password
+        if not datos.password or not verify_password(datos.password, user.password_hash):
+            raise HTTPException(422, "Confirme su identidad: use la huella/rostro del teléfono o su contraseña")
     pac = paciente_del_usuario(db, user, tenant_id)
     pl = db.query(PlantillaConsentimiento).filter_by(id=datos.id_plantilla, id_clinica=tenant_id, vigente=True).first()
     if pl is None:
@@ -108,7 +113,8 @@ def firmar(datos: FirmaIn, db: Db, user: UsuarioActual, tenant_id: Tenant):
         raise HTTPException(409, "Ya existe un consentimiento vigente de este tipo")
     ahora = _ahora()
     c = Consentimiento(id_clinica=tenant_id, id_paciente=pac.id_paciente, id_plantilla=pl.id, firma_png=datos.firma_png,
-                       biometria_ok=True, dispositivo=datos.dispositivo, firmado_en=ahora,
+                       biometria_ok=datos.biometria_ok,
+                       dispositivo=f"{datos.dispositivo or ''} ({datos.metodo or 'BIOMETRIA'})"[:100], firmado_en=ahora,
                        sello_sha256=sellar(pl.texto, datos.firma_png, pac.id_paciente, ahora))
     db.add(c)
     db.flush()
