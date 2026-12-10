@@ -255,8 +255,9 @@ def verificar_identidad(datos: IdentidadIn, db: Db, user: UsuarioActual, tenant_
     if v is None:
         v = VerificacionIdentidad(id_clinica=tenant_id, id_paciente=pac.id_paciente, intentos=0)
         db.add(v)
-    if v.estado in ("VERIFICADO", "EN_REVISION"):
-        raise HTTPException(409, f"La verificación ya está en estado {v.estado}")
+    if v.estado == "VERIFICADO":
+        raise HTTPException(409, "Su identidad ya está verificada")
+    # EN_REVISION: el personal la revisará, pero el paciente puede volver a intentar mientras tanto
     try:
         sim = A.similitud_coseno(datos.vector_documento, datos.vector_selfie)
     except ValueError as e:
@@ -380,8 +381,9 @@ def verificar_identidad_fotos(datos: IdentidadFotosIn, db: Db, user: UsuarioActu
     if v is None:
         v = VerificacionIdentidad(id_clinica=tenant_id, id_paciente=pac.id_paciente, intentos=0)
         db.add(v)
-    if v.estado in ("VERIFICADO", "EN_REVISION"):
-        raise HTTPException(409, f"La verificación ya está en estado {v.estado}")
+    if v.estado == "VERIFICADO":
+        raise HTTPException(409, "Su identidad ya está verificada")
+    # EN_REVISION: el personal la revisará, pero el paciente puede volver a intentar mientras tanto
     try:
         coincide, sim, metodo = _comparar_deepface(datos.foto_documento, datos.selfie)
     except ValueError:
@@ -390,7 +392,7 @@ def verificar_identidad_fotos(datos: IdentidadFotosIn, db: Db, user: UsuarioActu
         raise HTTPException(503, "El servicio de reconocimiento facial no está instalado en el servidor")
     v.intentos = (v.intentos or 0) + 1
     v.similitud = sim
-    v.estado = "VERIFICADO" if coincide else ("EN_REVISION" if v.intentos >= 3 else "SIN_VERIFICAR")
+    v.estado = "VERIFICADO" if coincide else ("EN_REVISION" if v.intentos >= 3 or v.estado == "EN_REVISION" else "SIN_VERIFICAR")
     v.actualizado_en = _ahora()
     db.flush()
     auditar(db, user, tenant_id, "verificaciones_identidad", v.id, "VERIFICAR_IDENTIDAD", f"{v.estado} ({metodo})")
